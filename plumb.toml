@@ -62,10 +62,10 @@ target-seal = "e8087399a070ef877a7d5f12a3a44575b9b7ff62e07c454966c164803b838e90"
 
 [[ectropy.grant]]
 paths = [
-    "crates/cli/src/args.rs",
     "crates/cli/src/commands.rs",
     "crates/cli/src/commands/runtime.rs",
     "crates/cli/src/main.rs",
+    "crates/cli/src/options.rs",
     "crates/cli/src/update.rs",
     "crates/cli/src/world.rs",
     "crates/core/src/paths.rs",

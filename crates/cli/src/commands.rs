@@ -11,8 +11,8 @@ use grant::{Grants, health};
 pub(crate) use host::host;
 use pick::{pick, purge};
 
-use crate::args::Waiting;
 use crate::cli::Format;
+use crate::options::Waiting;
 use ready::Chain;
 use runtime::{Broker, Launch};
 use serde_json::{Map, Value};
