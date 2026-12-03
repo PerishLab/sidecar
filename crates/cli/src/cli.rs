@@ -1,5 +1,5 @@
-use crate::args::{Global, Waiting};
 use crate::help::help;
+use crate::options::{Global, Waiting};
 use crate::{commands, output};
 use clap::{Parser, Subcommand};
 use sidecar_core::Severity;
