@@ -3,7 +3,7 @@ mod grant;
 mod host;
 mod logs;
 mod pick;
-mod ready;
+mod readiness;
 mod render;
 mod runtime;
 mod wait;
@@ -13,7 +13,7 @@ use pick::{pick, purge};
 
 use crate::cli::Format;
 use crate::options::Waiting;
-use ready::Chain;
+use readiness::Chain;
 use runtime::{Broker, Launch};
 use serde_json::{Map, Value};
 use sidecar_core::plan::{Plan, Target};
@@ -246,10 +246,10 @@ impl Session {
         let mut command = Command::new(exe);
         command
             .args(["runtime", "host"])
-            .args(target.stamp.args())
+            .args(target.stamp.arguments())
             .arg("--")
             .arg(&target.command)
-            .args(&target.args)
+            .args(&target.parameters)
             .current_dir(&cwd)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

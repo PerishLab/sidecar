@@ -100,7 +100,7 @@ fn untouched() {
     assert!(state.diagnostics().is_empty());
     let plan = state.plan().expect("plan");
     assert_eq!(
-        plan.targets[0].args,
+        plan.targets[0].parameters,
         vec!["run", "--quiet", "-p", "server-cell"]
     );
 }
@@ -185,12 +185,12 @@ fn marked() {
     let target = &plan.targets[0];
     assert!(
         !target
-            .args
+            .parameters
             .iter()
             .any(|arg| arg.starts_with("--sidecar-stamp=")),
         "the target's own arguments carry no stamp"
     );
-    let stamp = target.stamp.args().join(" ");
+    let stamp = target.stamp.arguments().join(" ");
     assert!(stamp.starts_with("--sidecar-stamp=v=1;"));
     assert!(!stamp.contains(";e="));
 }

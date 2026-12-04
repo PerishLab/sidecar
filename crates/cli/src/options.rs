@@ -152,12 +152,12 @@ pub mod __test {
             Verb::Doctor => vec!["doctor".to_string()],
             Verb::Plan => vec!["plan".to_string()],
             Verb::Inspect {
-                first,
+                subject,
                 event,
                 payload,
             } => {
                 let mut command = vec!["inspect".to_string()];
-                command.extend(first.clone());
+                command.extend(subject.clone());
                 command.extend(event.clone());
                 command.extend(payload.clone());
                 command

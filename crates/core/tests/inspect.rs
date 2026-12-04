@@ -8,7 +8,7 @@ fn ok() {
     )
     .unwrap();
     match parsed {
-        inspect::Response::Ok(value) => {
+        inspect::Response::Success(value) => {
             assert_eq!(
                 value.get("answer").and_then(serde_json::Value::as_i64),
                 Some(42)

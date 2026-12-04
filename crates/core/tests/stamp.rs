@@ -10,7 +10,7 @@ fn canonical() {
         mode: "dev".into(),
         source: "tool:sidecar".into(),
     };
-    let args = stamp.args();
+    let args = stamp.arguments();
     assert_eq!(
         args,
         vec!["--sidecar-stamp=v=1;a=controller;n=default;m=dev;s=tool%3Asidecar"]

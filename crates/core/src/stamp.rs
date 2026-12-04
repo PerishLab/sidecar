@@ -17,16 +17,16 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    pub fn args(&self) -> Vec<String> {
+    pub fn arguments(&self) -> Vec<String> {
         vec![format!("{FLAG}={}", encode(self))]
     }
 }
 
-pub fn flag(args: &[String]) -> Option<String> {
+pub fn flag(process_arguments: &[String]) -> Option<String> {
     let prefix = format!("{FLAG}=");
-    for (index, value) in args.iter().enumerate() {
+    for (index, value) in process_arguments.iter().enumerate() {
         if value == FLAG {
-            return args.get(index + 1).cloned();
+            return process_arguments.get(index + 1).cloned();
         }
         if let Some(stripped) = value.strip_prefix(&prefix) {
             return Some(stripped.to_string());
@@ -35,8 +35,8 @@ pub fn flag(args: &[String]) -> Option<String> {
     None
 }
 
-pub fn find(args: &[String]) -> Option<Stamp> {
-    flag(args).and_then(|value| decode(&value).ok())
+pub fn find(process_arguments: &[String]) -> Option<Stamp> {
+    flag(process_arguments).and_then(|value| decode(&value).ok())
 }
 
 pub fn encode(stamp: &Stamp) -> String {

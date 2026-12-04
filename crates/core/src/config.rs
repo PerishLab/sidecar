@@ -33,8 +33,8 @@ pub struct Project {
 pub struct App {
     pub name: String,
     pub command: String,
-    #[serde(default)]
-    pub args: Vec<String>,
+    #[serde(default, rename = "args")]
+    pub parameters: Vec<String>,
     #[serde(default = "default::root")]
     pub cwd: String,
     #[serde(default = "default::mode")]
@@ -50,7 +50,7 @@ pub struct App {
     #[serde(default, rename = "health_url")]
     pub health: Option<String>,
     #[serde(default)]
-    pub ready: Option<Ready>,
+    pub ready: Option<Readiness>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -58,8 +58,8 @@ pub struct App {
 pub struct Sidecar {
     pub name: String,
     pub command: String,
-    #[serde(default)]
-    pub args: Vec<String>,
+    #[serde(default, rename = "args")]
+    pub parameters: Vec<String>,
     #[serde(default = "default::root")]
     pub cwd: String,
     #[serde(default = "default::mode")]
@@ -75,12 +75,12 @@ pub struct Sidecar {
     #[serde(default, rename = "health_url")]
     pub health: Option<String>,
     #[serde(default)]
-    pub ready: Option<Ready>,
+    pub ready: Option<Readiness>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Ready {
+pub struct Readiness {
     pub role: String,
     #[serde(default = "default::timeout", rename = "timeout_secs")]
     pub timeout: u64,
