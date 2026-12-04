@@ -56,7 +56,11 @@ mod text {
     pub(super) fn plan(plan: &Plan) -> Result<(), String> {
         println!("project: {} (namespace: {})", plan.project, plan.namespace);
         match &plan.app {
-            Some(app) => println!("app: {} -> {}", app.name, line(&app.command, &app.args)),
+            Some(app) => println!(
+                "app: {} -> {}",
+                app.name,
+                line(&app.command, &app.parameters)
+            ),
             None => println!("app: <none>"),
         }
         targets(plan);
@@ -70,7 +74,7 @@ mod text {
                 "- {} [mode={}] -> {}",
                 target.name,
                 target.stamp.mode,
-                line(&target.command, &target.args)
+                line(&target.command, &target.parameters)
             );
             if target.inspect {
                 println!("    inspect: declared");
@@ -126,10 +130,10 @@ mod json {
         serde_json::json!({
             "name": app.name,
             "command": app.command,
-            "args": app.args,
+            "args": app.parameters,
             "cwd": app.cwd,
             "stamp": stamp(&app.stamp),
-            "spawnArgs": app.args,
+            "spawnArgs": app.parameters,
             "inheritsEnv": inherits(&app.inherits),
             "inspect": app.inspect,
             "healthUrl": app.health,
@@ -141,10 +145,10 @@ mod json {
             "name": target.name,
             "kind": format!("{:?}", target.kind).to_lowercase(),
             "command": target.command,
-            "args": target.args,
+            "args": target.parameters,
             "cwd": target.cwd,
             "stamp": stamp(&target.stamp),
-            "spawnArgs": target.args,
+            "spawnArgs": target.parameters,
             "inheritsEnv": inherits(&target.inherits),
             "inspect": target.inspect,
             "healthUrl": target.health,
@@ -159,10 +163,10 @@ mod json {
         serde_json::json!({
             "name": sidecar.name,
             "command": sidecar.command,
-            "args": sidecar.args,
+            "args": sidecar.parameters,
             "cwd": sidecar.cwd,
             "stamp": stamp(&sidecar.stamp),
-            "spawnArgs": sidecar.args,
+            "spawnArgs": sidecar.parameters,
             "inheritsEnv": inherits(&sidecar.inherits),
             "inspect": sidecar.inspect,
             "healthUrl": sidecar.health,

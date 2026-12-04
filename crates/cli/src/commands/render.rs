@@ -110,7 +110,7 @@ mod text {
         response: &inspect::Response,
     ) -> Result<(), String> {
         match response {
-            inspect::Response::Ok(value) => {
+            inspect::Response::Success(value) => {
                 println!("ok {sidecar} {event}");
                 println!(
                     "{}",
@@ -179,7 +179,7 @@ mod json {
         response: &inspect::Response,
     ) -> Result<(), String> {
         let body = match response {
-            inspect::Response::Ok(value) => serde_json::json!({
+            inspect::Response::Success(value) => serde_json::json!({
                 "sidecar": sidecar,
                 "event": event,
                 "ok": true,

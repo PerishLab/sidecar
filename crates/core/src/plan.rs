@@ -19,7 +19,7 @@ pub struct Plan {
 pub struct App {
     pub name: String,
     pub command: String,
-    pub args: Vec<String>,
+    pub parameters: Vec<String>,
     pub cwd: String,
     pub stamp: Stamp,
     pub env: BTreeMap<String, String>,
@@ -27,14 +27,14 @@ pub struct App {
     pub inspect: bool,
     pub port: Option<u16>,
     pub health: Option<String>,
-    pub ready: Option<Ready>,
+    pub ready: Option<Readiness>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sidecar {
     pub name: String,
     pub command: String,
-    pub args: Vec<String>,
+    pub parameters: Vec<String>,
     pub cwd: String,
     pub stamp: Stamp,
     pub env: BTreeMap<String, String>,
@@ -42,7 +42,7 @@ pub struct Sidecar {
     pub inspect: bool,
     pub port: Option<u16>,
     pub health: Option<String>,
-    pub ready: Option<Ready>,
+    pub ready: Option<Readiness>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -50,7 +50,7 @@ pub struct Target {
     pub name: String,
     pub kind: Kind,
     pub command: String,
-    pub args: Vec<String>,
+    pub parameters: Vec<String>,
     pub cwd: String,
     pub stamp: Stamp,
     pub env: BTreeMap<String, String>,
@@ -58,7 +58,7 @@ pub struct Target {
     pub inspect: bool,
     pub port: Option<u16>,
     pub health: Option<String>,
-    pub ready: Option<Ready>,
+    pub ready: Option<Readiness>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -68,7 +68,7 @@ pub enum Kind {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Ready {
+pub struct Readiness {
     pub role: String,
     pub timeout: u64,
 }
@@ -108,7 +108,7 @@ impl Target {
             name: plan.name.clone(),
             kind: Kind::Sidecar,
             command: plan.command.clone(),
-            args: plan.args.clone(),
+            parameters: plan.parameters.clone(),
             cwd: plan.cwd.clone(),
             stamp: plan.stamp.clone(),
             env: plan.env.clone(),
@@ -125,7 +125,7 @@ impl Target {
             name: plan.name.clone(),
             kind: Kind::App,
             command: plan.command.clone(),
-            args: plan.args.clone(),
+            parameters: plan.parameters.clone(),
             cwd: plan.cwd.clone(),
             stamp: plan.stamp.clone(),
             env: plan.env.clone(),
@@ -150,7 +150,7 @@ impl config::App {
         Ok(App {
             name: self.name.clone(),
             command: self.command.clone(),
-            args: self.args.clone(),
+            parameters: self.parameters.clone(),
             cwd: self.cwd.clone(),
             stamp,
             env: self.env.clone(),
@@ -158,7 +158,7 @@ impl config::App {
             inspect: self.inspect.is_some(),
             port: self.port,
             health: self.health.clone(),
-            ready: self.ready.as_ref().map(config::Ready::plan),
+            ready: self.ready.as_ref().map(config::Readiness::plan),
         })
     }
 }
@@ -175,7 +175,7 @@ impl config::Sidecar {
         Ok(Sidecar {
             name: self.name.clone(),
             command: self.command.clone(),
-            args: self.args.clone(),
+            parameters: self.parameters.clone(),
             cwd: self.cwd.clone(),
             stamp,
             env: self.env.clone(),
@@ -183,14 +183,14 @@ impl config::Sidecar {
             inspect: self.inspect.is_some(),
             port: self.port,
             health: self.health.clone(),
-            ready: self.ready.as_ref().map(config::Ready::plan),
+            ready: self.ready.as_ref().map(config::Readiness::plan),
         })
     }
 }
 
-impl config::Ready {
-    fn plan(&self) -> Ready {
-        Ready {
+impl config::Readiness {
+    fn plan(&self) -> Readiness {
+        Readiness {
             role: self.role.clone(),
             timeout: self.timeout,
         }

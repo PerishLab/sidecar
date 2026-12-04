@@ -5,7 +5,7 @@ use sidecar_core::broker::{Identity, Request, Response};
 fn canonical() {
     let identity = Identity::new("sidecar", "default");
     assert_eq!(
-        identity.args(),
+        identity.arguments(),
         vec!["--sidecar-broker=p=sidecar;n=default;s=tool%3Asidecar"]
     );
 }
@@ -63,7 +63,7 @@ fn hello() {
     let request = identity.hello();
     assert_eq!(
         identity.validate(&request).unwrap(),
-        Response::Ok {
+        Response::Hello {
             protocol: 1,
             project: "sidecar".into(),
             namespace: "default".into(),

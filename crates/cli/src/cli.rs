@@ -49,7 +49,7 @@ pub(crate) enum Verb {
     Doctor,
     Plan,
     Inspect {
-        first: Option<String>,
+        subject: Option<String>,
         event: Option<String>,
         payload: Option<String>,
     },
@@ -189,10 +189,10 @@ fn execute(
             output::plan(&state.plan()?, global.format)
         }
         Verb::Inspect {
-            first,
+            subject,
             event,
             payload,
-        } => inspect(global, first, event, payload),
+        } => inspect(global, subject, event, payload),
         Verb::Start { sidecar, waiting } => global.session()?.start(sidecar.as_deref(), waiting),
         Verb::Stop { sidecar } => global.session()?.stop(sidecar.as_deref(), global.force),
         Verb::Restart { sidecar, waiting } => {
@@ -213,11 +213,11 @@ fn execute(
 
 fn inspect(
     global: &Global,
-    first: Option<String>,
+    subject: Option<String>,
     event: Option<String>,
     payload: Option<String>,
 ) -> Result<(), String> {
-    match (first.as_deref(), event) {
+    match (subject.as_deref(), event) {
         (None, _) => Err("inspect requires `config` or `<sidecar> <event> [payload]`".to_string()),
         (Some("config"), None) => {
             let state = global.state()?;

@@ -10,7 +10,7 @@ pub struct Request {
 
 #[derive(Clone, Debug)]
 pub enum Response {
-    Ok(Value),
+    Success(Value),
     Err(String),
 }
 
@@ -52,7 +52,7 @@ pub fn parse(text: &str, expected: &str) -> Result<Response, String> {
     }
 
     match kind {
-        "event_response" => Ok(Response::Ok(
+        "event_response" => Ok(Response::Success(
             value.get("payload").cloned().unwrap_or(Value::Null),
         )),
         "event_error" => {

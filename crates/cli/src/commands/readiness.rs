@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug)]
-pub(crate) struct Ready {
+pub(crate) struct Readiness {
     pub(crate) role: String,
     pub(crate) endpoint: Option<String>,
     pub(crate) runtime: Option<String>,
@@ -19,7 +19,7 @@ pub(crate) struct Ready {
 
 #[derive(Default)]
 pub(crate) struct Chain {
-    ready: BTreeMap<String, Ready>,
+    ready: BTreeMap<String, Readiness>,
 }
 
 impl Chain {
@@ -41,7 +41,7 @@ impl Chain {
         Ok(chain)
     }
 
-    pub(crate) fn record(&mut self, name: &str, ready: &Ready) {
+    pub(crate) fn record(&mut self, name: &str, ready: &Readiness) {
         self.ready.insert(name.to_string(), ready.clone());
     }
 
@@ -63,7 +63,7 @@ impl Chain {
     }
 }
 
-pub(super) fn inherited(ready: Option<&Ready>, field: &str) -> Result<Option<String>, String> {
+pub(super) fn inherited(ready: Option<&Readiness>, field: &str) -> Result<Option<String>, String> {
     let Some(ready) = ready else {
         return Ok(None);
     };
@@ -77,9 +77,9 @@ pub(super) fn inherited(ready: Option<&Ready>, field: &str) -> Result<Option<Str
     }
 }
 
-pub(super) fn ready(entry: &Value) -> Option<Ready> {
+pub(super) fn ready(entry: &Value) -> Option<Readiness> {
     let ready = entry.get("ready")?;
-    Some(Ready {
+    Some(Readiness {
         role: ready
             .get("role")
             .and_then(Value::as_str)
@@ -100,7 +100,7 @@ pub(super) fn ready(entry: &Value) -> Option<Ready> {
     })
 }
 
-pub(super) fn scan(log: &Path, expected: &str) -> Result<Option<Ready>, String> {
+pub(super) fn scan(log: &Path, expected: &str) -> Result<Option<Readiness>, String> {
     let Ok(content) = fs::read_to_string(log) else {
         return Ok(None);
     };
@@ -115,7 +115,7 @@ pub(super) fn scan(log: &Path, expected: &str) -> Result<Option<Ready>, String> 
         if role != expected {
             continue;
         }
-        return Ok(Some(Ready {
+        return Ok(Some(Readiness {
             role: role.to_string(),
             endpoint: value
                 .get("endpoint")

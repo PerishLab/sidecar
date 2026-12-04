@@ -1,5 +1,5 @@
 use super::grant::Grants;
-use super::ready::{Ready, kill, sanitize, scan, wait};
+use super::readiness::{Readiness, kill, sanitize, scan, wait};
 use serde_json::Value;
 use sidecar_core::plan::{Plan, Target};
 use sidecar_core::{Paths, broker, process};
@@ -19,7 +19,7 @@ pub(crate) struct Status {
 pub(crate) struct Launch {
     pub(crate) host: u32,
     pub(crate) pid: u32,
-    pub(crate) ready: Option<Ready>,
+    pub(crate) ready: Option<Readiness>,
     pub(crate) log: std::path::PathBuf,
     pub(crate) grants: Grants,
 }
@@ -62,7 +62,7 @@ impl<'a> Broker<'a> {
         let mut command = Command::new(exe);
         command
             .args(["runtime", "serve", &identity.project, &identity.namespace])
-            .args(identity.args())
+            .args(identity.arguments())
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(stderr));
@@ -122,7 +122,7 @@ pub(crate) fn watch(
     log: &Path,
     role: &str,
     timeout: u64,
-) -> Result<Ready, String> {
+) -> Result<Readiness, String> {
     let deadline = Instant::now() + Duration::from_secs(timeout);
     while Instant::now() < deadline {
         if let Some(status) = child

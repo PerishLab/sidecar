@@ -24,7 +24,7 @@ impl Identity {
         }
     }
 
-    pub fn args(&self) -> Vec<String> {
+    pub fn arguments(&self) -> Vec<String> {
         vec![format!("{FLAG}={}", self.encode())]
     }
 
@@ -46,7 +46,7 @@ impl Identity {
                 && project == &self.project
                 && namespace == &self.namespace =>
             {
-                Ok(Response::Ok {
+                Ok(Response::Hello {
                     protocol: VERSION,
                     project: self.project.clone(),
                     namespace: self.namespace.clone(),
@@ -96,7 +96,7 @@ impl Identity {
         };
         Ok(matches!(
             response,
-            Response::Ok {
+            Response::Hello {
                 protocol: VERSION,
                 project,
                 namespace,
@@ -157,7 +157,7 @@ pub enum Request {
 #[serde(tag = "kind")]
 pub enum Response {
     #[serde(rename = "hello_ok")]
-    Ok {
+    Hello {
         protocol: u8,
         project: String,
         namespace: String,
@@ -166,11 +166,11 @@ pub enum Response {
     Error { message: String },
 }
 
-pub fn flag(args: &[String]) -> Option<String> {
+pub fn flag(process_arguments: &[String]) -> Option<String> {
     let prefix = format!("{FLAG}=");
-    for (index, value) in args.iter().enumerate() {
+    for (index, value) in process_arguments.iter().enumerate() {
         if value == FLAG {
-            return args.get(index + 1).cloned();
+            return process_arguments.get(index + 1).cloned();
         }
         if let Some(stripped) = value.strip_prefix(&prefix) {
             return Some(stripped.to_string());
@@ -179,8 +179,8 @@ pub fn flag(args: &[String]) -> Option<String> {
     None
 }
 
-pub fn find(args: &[String]) -> Option<Identity> {
-    flag(args).and_then(|value| Identity::decode(&value).ok())
+pub fn find(process_arguments: &[String]) -> Option<Identity> {
+    flag(process_arguments).and_then(|value| Identity::decode(&value).ok())
 }
 
 fn required(value: Option<String>, key: &str) -> Result<String, String> {
