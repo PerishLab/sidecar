@@ -1,258 +1,91 @@
-# AGENTS
+# Sidecar
 
-Read the canonical [PerishLab delivery governance](https://github.com/PerishLab/.github/blob/main/GOVERNANCE.md)
-at work start and again before delivery or Issue closure. That document owns
-organization-wide Issue, pull-request and acceptance policy; this file keeps
-repository-specific constraints without copying that policy.
+本仓库的组织级交付、Issue、PR 与验收规范见 [PerishLab delivery governance](https://github.com/PerishLab/.github/blob/main/GOVERNANCE.md)；本文件仅约束 `sidecar` 仓库自身的技术边界、协议不变量与交付纪律。
 
-## Purpose
+## Question
 
-`sidecar` is the standalone home for an IPC-based sidecars project manager. It owns five product-neutral abstractions:
+本地多进程应用（如 `stim.io` 等消费方）在宿主机上同时运行 server、client、daemon、desktop 与 dev-server 等独立 workload 时，若缺乏统一进程控制面，业务代码或外围脚本就必须自行承担进程身份标记、PID 追踪、动态端口与资源注入、本地服务发现、单次 inspect 探测及彻底清理，甚至被迫向业务进程命令行注入控制面参数。`sidecar` 将这层产品中立的本机 IPC 进程控制面抽离为独立边界，使所有目标进程保持对 manifest、broker、stamp 与 runtime 模型的完全无感（business unawareness）。
 
-1. **Manifest-closed lifecycle** — `sidecar.toml` defines command/cwd/args/env/stamps/readiness/inspect/status/stop/reset for every target.
-2. **Host and stamp** — every target is raised by a thin `sidecar runtime host` parent that carries the packed `--sidecar-stamp=v=1;a=<app>;n=<namespace>;m=<mode>;s=<source>` flag. The target's own command line is exactly what the manifest declares.
-3. **Grants** — leased resources reach a target as `SIDECAR_<TERM>` environment words and as `{term}` templates in manifest values, never as injected command-line arguments.
-4. **Broker runtime** — one project/namespace-scoped loopback TCP broker discovered from `--sidecar-broker` argv identity plus live listener probing; targets receive its endpoint through the `SIDECAR_BROKER` grant word.
-5. **Inspect bridge** — a single-shot SidecarRuntime event frame over one platform bridge facet; a manifest declares the capability and never the transport.
+## Responsibility
 
-This repository is not a `stim.io` module. `stim.io` and other consumers install
-`sidecar` through the stable managers generated from `plumb.toml`.
+`sidecar` 是基于 IPC 的本地 sidecars 进程控制面，围绕五项产品中立抽象与运行时边界展开：
 
-## Product Boundary
+- **Manifest-closed lifecycle**：`sidecar.toml` 声明各 target 的 command、cwd、args、env、stamps、readiness、inspect、status、stop 与 reset 行为；`--config <path>` 显式指定清单，缺省时从 cwd 向上查找最近的 `sidecar.toml`。
+- **Host and stamp**：每个 target 均由 `sidecar runtime host` 父进程拉起，仅在 host 进程承载 `--sidecar-stamp=v=1;a=<sidecar.name>;n=<project.namespace>;m=<sidecar.mode>;s=tool%3Asidecar`；target 自身命令行与清单声明完全一致。
+- **Grants**：租约资源与能力入口通过 `SIDECAR_<TERM>` 环境变量及 manifest 中的 `{term}` 模板注入 target，由 `@perishlab/sidecar` 将公告转为 `control` 与 `inspect` facet。
+- **Broker runtime**：每个 project/namespace 维护一个 loopback TCP broker，通过 `--sidecar-broker` argv 身份加 live listener 探测及握手发现，其端点经 `SIDECAR_BROKER` grant 交付。
+- **Inspect bridge**：基于各平台单一 bridge facet（Unix socket / Windows named pipe）的 single-shot SidecarRuntime 事件帧；manifest 仅声明 `inspect = {}` 能力而从不声明传输地址。
+- **持久运行态与作用域隔离**：统一托管 `<data_home>` 目录布局、`-p`/`--project` 命名空间重键化、`sidecar reset` 逃生通道、构建期身份区（`plumb::identity!("SIDECAR")`）以及 `sidecar` CLI 与 `@perishlab/sidecar` 交付边界。
 
-`sidecar` is a local process control plane, not a cluster scheduler and not a local Kubernetes layer. It gives independent local workloads shared lifecycle, identity, discovery, inspect, and reset semantics while preserving their host filesystem, PATH, localhost, shell environment, credentials, and directly inspectable process shape.
+## Invariants
 
-Its core posture is:
+### 架构与隔离边界
 
-- **Form isolation** — server, client, daemon, desktop, and dev-server targets are modeled as distinct workloads with their own wrapper, runtime config, status, readiness, logs, stop, and reset boundary.
-- **No space isolation** — targets still run on the same host, user environment, filesystem, local tools, and loopback network. Do not introduce container image, pod, volume, network namespace, sandbox, or cluster assumptions into the product model.
-- **Unified control plane** — sidecar owns namespace, identity stamps, dynamic endpoint injection, broker/runtime discovery, process lifecycle, inspect, reset, diagnostics, and data-home isolation.
-- **Business unawareness** — product services should remain ordinary HTTP/Vite/Electron/Rust/CLI processes that consume argv, env, cwd, files, and endpoints. They should not need to understand the manifest, broker internals, stamp protocol, or sidecar runtime model.
+- `crates/core` 必须保持产品中立且无 CLI 输出与进程副作用，仅暴露 `Manifest`、diagnostics、plan、socket 解析、stamp 协议、进程发现与 inspect 客户端；严禁渗入 `stim`、`tauri`、chat、agent 或 message-ledger 语义。
+- `crates/cli` 是唯一的已安装二进制边界（`sidecar`）；manifest 仅描述本地进程控制面行为，不得引入产品语义。
+- 仅提供 **Form isolation**（按 workload 形态隔离 wrapper、配置、状态、readiness、日志、stop 与 reset），不提供 **Space isolation**（target 共享宿主机文件系统、`PATH`、localhost、shell 环境与凭证）。
 
-The TCP broker is local service discovery and runtime registry for host processes. It is not a service mesh, cross-node scheduler, or container networking abstraction.
+### Host 五律、Stamp 与进程发现
 
-## Core Rules
+- `sidecar runtime host --sidecar-stamp=<packed> -- <command> [args...]` 是拉起 target 的唯一途径，无 manifest 开关、无 opt-out、无直起路径；`status` 报告 target 自身 PID 并旁注 host PID，绝不将 host PID 冒充 target PID。
+- Host 严守五律：**no policy**（无重启/退避/重排/健康判断）、**no state**（`targets.json` 归 CLI 持有）、**no persistent channel**（不监听、不可寻址，仅向继承的 stdout 写入一次启动握手以报告 target PID 或 spawn 错误）、**no extra lifetime**（随 target 退出而退出）、**no transformation**（继承 log 句柄并原封透传 argv、env 与 cwd）。
+- 严禁使用 `Command::output` 捕获 `sidecar start`：Windows spawn 会继承全部可继承句柄导致 broker 持续占用管道而阻塞 EOF；必须重定向到文件并等待 `status`。
+- Stamp 协议（`crates/core/src/runtime/process.rs`）短键固定为 `v`、`a`、`n`、`m`、`s` 且值做 percent-encoding（如 `tool:sidecar` 编码为 `tool%3Asidecar`）。发现仅读取 host 上的该 flag（Linux 读 `/proc`，其他 Unix 读 `ps -axo pid=,command=`，Windows 查 PowerShell `Win32_Process`）；发送信号直接走 `libc::kill` 而非外部 `kill` 二进制，Linux 生命周期不依赖 `procps`。
+- 坚持“stamp 标记，grant 配置”：target 需读取的事实写入 grant 表 `SIDECAR_<TERM>`，仅进程表需识别的事实写入 host stamp；禁止为二者增设同级 sidecar argv flag。
 
-- Keep `crates/core` product-neutral. No `stim`, `tauri`, chat, agent, or message-ledger semantics may leak in.
-- Keep `crates/core` free of CLI output and process side effects. It exposes config (`Manifest`), diagnostics, plan, socket parser, stamp protocol, process discovery, and inspect client.
-- Keep `crates/cli` as the installed binary boundary named `sidecar`.
-- Manifest fields describe local process control-plane behavior only: start shape, cwd, args, env, readiness, identity, discovery, inspect, stop, reset, and data paths. Do not add product semantics or container/cluster scheduling semantics.
-- `--config <path>` is the explicit manifest override. Without it, sidecar walks from cwd upward for the nearest `sidecar.toml`.
-- Releases follow Plumb's lifecycle (`plumb release --help`); wharf builds,
-  binds and publishes the `sidecar` binary and `@perishlab/sidecar`. The
-  repository holds no release credential. A stable's changelog goes to the
-  Depot.
-- Consumer validation must use installed release assets, not `cargo install --path`, once a release exists.
+### Inspect、Data Home 与 Project Scoping
 
-## Compatibility Policy
+- `inspect` 能力公开而传输机制私有：`crates/core/src/runtime/bridge.rs` 从 `<data_home>/projects/<namespace>/` 派生 seat 并按平台提供单一 bridge facet，`crates/core/src/inspect.rs` 定义 JSON envelope，`crates/cli/src/commands.rs` 负责编排；禁止重新引入传输 URL、scheme 或路径配置。
+- `<data_home>` 覆盖优先级为 `--data-home <path>` > `SIDECAR_DATA_HOME` > 平台默认（Unix 为 `$XDG_DATA_HOME/sidecar` → `$HOME/.local/share/sidecar`，Windows 为 `%LOCALAPPDATA%\sidecar`）。其下 `<data_home>/state/` 存放全局跨命名空间状态，不可被 `[project].data_dir` 移动；`<data_home>/projects/<namespace>/` 存放单项目隔离态（`[project].data_dir` 仅替换该子目录）。
+- `-p <name>` / `--project <name>` > `SIDECAR_PROJECT` > `[project].namespace` 同步重键化 stamp 的 `n` 字段、broker 的 `n` 字段、`discover_by_namespace` / `discover_by_app_namespace` 查询以及 `<data_home>/projects/<namespace>/` 路径。
 
-- The CLI never carries compatibility shims. Renaming or reshaping `Manifest`, CLI flags, the inspect protocol, the stamp protocol, or the installer surface is a hard cutover — no aliases, no deprecation warnings, no best-effort parsing of older shapes.
-- No internal migrations: there is no state translator, schema-version field,
-  or auto-rewrite of `sidecar.toml`. Older configs hard-fail and move through
-  the changelog each stable consigns to the Depot.
-- The fixed escape hatch is reset, manager uninstall, reinstall latest stable,
-  then re-author the manifest from the current command and example surface.
-- Versioning is `0.Y.Z` indefinitely. A `Y` bump is breaking by default; pre-1.0 SemVer carries the unstable contract for us — we do not promote to `1.0.0`.
-- The CLI never checks for or performs its own updates; installing and
-  upgrading belong to the root managers alone.
+### 兼容性、Reset 逃生与发布保管
 
-## Build-time Stamps
+- 契约变更只做硬切换：CLI、manifest、inspect 协议、stamp 协议与安装器表面绝不提供兼容垫片、别名、废弃警告、best-effort 解析、schema-version 或状态迁移器，旧配置一律硬失败。版本号永久保持 `0.Y.Z`（不升 `1.0.0`），`Y` 递增即默认破坏性变更。
+- `sidecar reset --config <path>` 是唯一的破坏性升级逃生通道，默认 signal-first：依次向当前 namespace 下全部带 stamp 进程、manifest 记录的 target PID 及该 namespace 的 broker 进程发送终止信号并观察退出，仍有进程存活则在删除运行数据前直接失败；仅显式传入 `--force` 才在优雅等待后强杀。确认进程全部退出后移除 `<data_home>/projects/<namespace>/`（尊重 `data_dir`），传入 `--all` 时一并移除 `<data_home>/state/`。不提供 `--keep-data` 或交互确认，安装根目录与 bin 链接归根管理器管理。
+- CLI 永不自检或自更新；根 `manage.{sh,ps1}` 仅接受 `install`、`update`、`uninstall`（无 `upgrade` 别名），默认资产根为 `https://releases.sidecar.perish.uk`（可用 `SIDECAR_RELEASES_PUBLIC_URL` / `--public-url` 覆盖）。
+- `crates/cli/src/main.rs` 通过 `plumb::identity!("SIDECAR")` 预留身份区，wharf 编译未绑定二进制后再写入 version、channel、commit 与 target；`cli::version()` 读取绑定版本，开发构建回退至 `SIDECAR_BUILD_VERSION` 或 `v<CARGO_PKG_VERSION>`。
+- 发布遵循 `plumb release` 生命周期且仓库不持有发布凭证：canonical stable 独占根管理器、moving pointer 与默认安装路径，非稳定通道须使用精确版本与互不相交路径；exact seal 仅可新建；stable 须晋升同一 commit 上压印的 RC，并在下一个 marker 压印前向 Depot 交付 `{en,zh}/{INDEX.md,MIGRATION.md}`（即使无需迁移也须在 `MIGRATION.md` 明示）；已有正式发布后，消费方验证须使用已安装 release 资产而非 `cargo install --path`。
 
-`crates/cli` carries the release identity region through
-`plumb::identity!("SIDECAR")`. Wharf builds the binary unbound and binds the
-release version, channel, commit and target into that region afterwards, so
-every published binary is self-aware:
+### Spawn Residue 与仓库工作流
 
-- `cli::version()` reads the bound version, and a dev build falls back to
-  `SIDECAR_BUILD_VERSION` or `v<CARGO_PKG_VERSION>`.
+- `crates/cli/tests/world.rs` 对比直接拉起与经 sidecar 拉起 `world` probe 的内部观测结果，断言差集**严格等于**声明的 residue（`pid`、`ppid` 与 process group；Windows 无 parent 与 group 故声明中省略之），任何超出均视为待还债务。
+- `plumb doctor .` 与 `ectropy .`（零容忍，无警告或债务模式）必须在合入前通过；Git 钩子由 `plumb configuration install` 投射；本地隔离环境仅由 `plumb.toml` `[runseal.env.vars]` 映射到 `.local/`（需要时用 `runseal : <command>` 执行）。
+- 主题分支命名为 `<area>/<kebab-case-slug>`；提交主题为 `<area>: <imperative summary>`（单行不超过 72 字符，正文先说明原因再列改动，协作时附 `Co-Authored-By:`）；PR 须在 Change 段落说明 manifest、CLI flag、协议字段、输出格式或退出码变化；`main` 仅通过 `plumb land` 合并带 guard 证明的 PR（`0` 审批要求，禁止自建 landing 封装）。
 
-## Data Home
+## Non-goals
 
-Sidecar's persistent runtime state has a single canonical root, the data home:
+- 不是集群调度器、service mesh、跨节点编排器或本地 Kubernetes 层：不引入容器镜像、pod、volume、network namespace、sandbox 或集群假设。
+- TCP broker 仅作为本地服务发现与运行态注册表，不承担跨节点路由或业务流量代理；`status` 仅报告 sidecar 已知身份、PID、readiness 与 broker 事实，不代为判定产品业务健康。
+- 不为历史 manifest 或协议版本提供长期向后兼容、双轨运行或自动迁移逻辑。
+- 不在仓库内自建安装器更新器、Deno/文件系统封装或绕过 Plumb/wharf 的发布与合入脚本。
 
-- Default: `$XDG_DATA_HOME/sidecar` → `$HOME/.local/share/sidecar` on Unix, `%LOCALAPPDATA%\sidecar` on Windows.
-- Layout:
-  - `<data_home>/state/` — global, namespace-independent state.
-  - `<data_home>/projects/<namespace>/` — per-project isolation (target pids, logs, runtime artifacts).
+## Authorities
 
-Override precedence (highest wins): `--data-home <path>` (CLI) > `SIDECAR_DATA_HOME` (env) > platform default. The manifest `[project].data_dir` field replaces the per-project subdir only (it does not move `state/`); `state/` always sits directly under `<data_home>`.
+- **设计规范**：[DESIGN.md](DESIGN.md)（权威定义 Manifest 边界、Grants 词表语义、Broker 发现与握手拓扑、Inspect line-delimited JSON 线格式及 Recovery 逃生契约）。
+- **组织治理与发布记录**：[PerishLab delivery governance](https://github.com/PerishLab/.github/blob/main/GOVERNANCE.md) 与 Depot 中按稳定版归档的 `{en,zh}/{INDEX.md,MIGRATION.md}`。
+- **产品与构建配置**：`plumb.toml`（工作区布局、`sidecar` 二进制、目标平台、`@perishlab/sidecar` 发布、`[ectropy.grant]` 与 `[runseal.env.vars]`）、`Cargo.toml`、`Cargo.lock`、`package.json`、`pnpm-lock.yaml`。
+- **核心库源码（`crates/core/src/`）**：`config.rs`、`diagnostics.rs`、`plan.rs`、`paths.rs`、`stamp.rs`、`state.rs`、`inspect.rs` 与 `runtime/{bridge.rs,broker.rs,process.rs,tcp.rs}`。
+- **CLI 与测试探针（`crates/cli/`）**：`src/main.rs`、`src/cli.rs`、`src/options.rs`、`src/commands.rs`、`src/commands/*.rs`、`src/world.rs` 与 `tests/world.rs`。
+- **JS 绑定与示例**：`packages/sidecar/`（`@perishlab/sidecar`）与 `examples/minimal.toml`。
 
-## Project Scoping (`-p` / `--project`)
+## Verification
 
-The CLI accepts `-p <name>` / `--project <name>` (and `SIDECAR_PROJECT` env) as a Docker-Compose-style override of the manifest `[project].namespace`. It re-keys everything that's namespace-scoped in one shot:
+- **结构、AST 与提交门禁**：
+  - `plumb doctor .`（确认仓库布局、策略与文档契约无阻塞发现）
+  - `ectropy .`（零 finding 通过）
+  - `plumb guard .`（对精确暂存树执行全量预提交校验并生成证明；钩子或工具链过期时先运行 `runseal profile` 与 `plumb configuration install`）
+- **Spawn residue 跨平台验证**：
+  - `cargo test --locked -p sidecar --test world`（Linux 由 guard 证明；改动触及 spawn、discovery 或 bridge facet 时须在 macOS 与 Windows 主机实测）
+- **依赖与 CLI 冒烟验证**：
+  - `pnpm install --frozen-lockfile`
+  - `cargo run --locked -p sidecar -- doctor --config examples/minimal.toml`
+  - `cargo run --locked -p sidecar -- plan --config examples/minimal.toml --format json`
+- 需要仓库本地隔离变量时，以 `runseal : <command>` 包装执行。
 
-- The stamp protocol's packed `n` namespace field on every spawned sidecar.
-- The broker protocol's packed `n` namespace field on the project runtime broker.
-- `discover_by_namespace` / `discover_by_app_namespace` lookups.
-- The `<data_home>/projects/<namespace>/` subdir.
+## Exit
 
-Precedence: CLI flag > env > manifest. The manifest value becomes a default; CLI always wins. This is what makes the same manifest run as multiple isolated projects on one machine.
-
-## Reset Semantics (Escape Hatch)
-
-`sidecar reset --config <path>` is the single escape hatch from any incompatible-change failure mode. It is signal-first by default: sidecar sends termination signals to sidecar-owned pids, observes whether they exit, and fails before deleting runtime data if they remain alive. `--force` is the explicit operator shortcut that escalates to force-kill after the graceful wait.
-
-It:
-
-1. Terminates every stamped process and every manifest-recorded target pid in the current namespace.
-2. Terminates every broker process for the current project/namespace.
-3. Removes `<data_home>/projects/<namespace>/` (manifest `data_dir` honored).
-4. With `--all`: also removes `<data_home>/state/`.
-
-There is no `--keep-data` or confirm prompt. Forceful cleanup remains explicit.
-The install root and bin link belong to the generated manager, not reset.
-
-## Installer Verbs
-
-Root `manage.{sh,ps1}` accept exactly: `install`, `update`, `uninstall`. There is
-no `upgrade` alias. They default to `https://releases.sidecar.perish.uk` as the
-public release asset root, and `SIDECAR_RELEASES_PUBLIC_URL` / `--public-url`
-override it. The root managers are stable-owned.
-
-## Repo-local Isolation
-
-`runseal.toml` is an env-only profile for repository-local material. It maps
-the `RUNSEAL_REPO_*` and `SIDECAR_REPO_*` values into ignored `.local/`
-seats and carries no command or lifecycle behavior.
-
-Use `runseal profile` to validate the resolved profile and `runseal : <command>`
-when a command needs those values. Generic guard, init, land, and release
-behavior belongs to Plumb and wharf. This repository carries no Deno or
-filesystem wrapper, and its Git hooks are Plumb's.
-
-## Spawn Residue
-
-`crates/cli/tests/world.rs` spawns the probe bare and through sidecar, then
-asserts the differing observations equal a declared residue exactly. Equality,
-not containment: a smaller difference means the declaration is wrong, not the
-spawn improved. Anything beyond `pid`, `ppid` and the group is owed debt.
-Guard proves it on Linux; macOS and Windows evidence is episodic, so run
-`cargo test --locked -p sidecar --test world` on those hosts when a change
-touches spawn, discovery or a bridge facet. The
-Windows probe reports no parent or group, so the residue declared there omits
-them: a narrower proof, not a different one.
-
-## Constitution
-
-Ectropy owns pure AST syntax execution. Plumb owns repository shape, the
-canonical `ectropy.toml` policy, and which paths receive syntax grants. Both
-must pass before anything lands:
-
-- `ectropy.toml` — Rust scan roots, module roots,
-  limits, the comment ban, the single-word rule, and explicit test/environment
-  grants.
-- `plumb doctor .` — repository layout, operator, workflow, and policy
-  enforcement.
-- `ectropy .` — every finding fails; there is no warning or debt mode.
-
-## Common Commands
-
-- JS deps: `pnpm install --frozen-lockfile`
-- CLI smoke: `cargo run --locked -p sidecar -- doctor --config examples/minimal.toml`
-- Plan: `cargo run --locked -p sidecar -- plan --config examples/minimal.toml --format json`
-
-## Repository Shape
-
-- `crates/core/`: `Manifest` config, diagnostics, plan, inspect bridge and envelope, stamp protocol, process discovery.
-- `crates/cli/`: CLI parsing, lifecycle execution (`start`/`stop`/`restart`/`status`/`logs`/`list`/`reset`), `inspect <sidecar> <event> [payload]`, output formatting, exit behavior.
-- `crates/cli/src/world.rs`: the unpublished `world` probe binary. It reports its own argv, environment, cwd, pid, parent, process group, and terminal answers from inside the process, so the same observation is portable across every supported platform.
-- `packages/sidecar/`: `@perishlab/sidecar`, the binding that turns the announcement into `control` and `inspect` facets.
-- `plumb.toml`: product authority, binaries, and supported targets, for stable Plumb.
-- `DESIGN.md`: broker topology, the grant contract, and authority boundaries.
-- `runseal.toml`: the env-only per-run profile.
-- `.runseal/resources/`: committed inert profile material when needed.
-- `ectropy.toml`: the Plumb-managed syntax policy Ectropy executes over source.
-
-## Standard Workflow
-
-### Initialize
-
-After cloning, or when the toolchain looks stale, run `runseal profile`,
-`plumb configuration install`, `plumb doctor .` and `ectropy .`. There is no
-initialization wrapper; the Git hooks are Plumb's, projected by
-`plumb configuration install`.
-
-### Branch Names
-
-Use `<area>/<kebab-case-slug>`, where `<area>` matches the touched crate or
-concern: `cli/reset-command`, `core/process-discovery`, `docs/install-readme`.
-
-### Commit Messages
-
-Subject: `<area>: <imperative summary>` on one line, ideally <= 72 characters. The body explains why the change is shaped this way first, then the concrete change list. End with any `Co-Authored-By:` trailers when pair-coded or agent-assisted.
-
-### Pre-PR Checks
-
-Plumb's pre-commit guard runs the checks against the exact staged tree and the
-commit carries its proof; `plumb guard .` shows what it runs, and is the only
-list that cannot drift. Use `runseal : <command>` only where a command needs
-the repo-local profile; the guard has no ambient local dependency.
-
-### PR Descriptions
-
-Pull requests use the inherited organization template. When a manifest field,
-CLI flag, protocol field, output shape, or exit-code behavior moves, say so in
-its Change section.
-
-### Merging
-
-`main` takes changes only through `plumb land`, which merges a proved topic
-branch as a pull request whose head carries the guard proof. Required approvals
-are intentionally `0`. Do not add a wrapper or hook for landing here.
-
-## Stamp args protocol
-
-Canonical flag name. It lands on the host process, never on the target's command line, so no consumer has to accept or ignore anything:
-
-```
---sidecar-stamp=v=1;a=<sidecar.name>;n=<project.namespace>;m=<sidecar.mode>;s=tool%3Asidecar
-```
-
-The short keys are `v` (stamp protocol version), `a` (app/workload), `n` (namespace), `m` (mode), and `s` (source). Values are percent-encoded; for example `tool:sidecar` is encoded as `tool%3Asidecar`. Discovery uses only this flag, read from `/proc` on Linux, `ps -axo pid=,command=` on other Unix, and the PowerShell `Win32_Process` query on Windows. Signals go through `libc::kill` rather than a `kill` binary, so the lifecycle needs no `procps` on Linux. The implementation is in `crates/core/src/runtime/process.rs`.
-
-The stamp marks; the grant announcement configures. A fact a target must read belongs in a `SIDECAR_<TERM>` word derived from the grant table. A fact only the process table must carry belongs in the stamp, on the host. Do not add sibling sidecar argv flags for either.
-
-## Host
-
-`sidecar runtime host --sidecar-stamp=<packed> -- <command> [args...]` is the
-only way a target is raised. There is no manifest switch, no opt-out, and no
-direct-spawn path; this domain does not keep a second truth. `status` reports the
-target's own pid and renders the host beside it; a host pid is never presented as
-the target's.
-
-The host is closed by five laws. It holds **no policy** — no restart, backoff,
-reordering, or health opinion. It keeps **no state** — `targets.json` stays with
-the CLI. It opens **no persistent channel** — it never listens and is not
-addressable; its one permitted signal is a single startup handshake on its
-inherited stdout, reporting the target pid or the spawn error, written once. It
-takes **no extra lifetime** — it exits when the target exits. It performs **no
-transformation** — it inherits the log handle rather than opening one, and
-passes argv, environment, and working directory through untouched.
-Never capture `sidecar start` with `Command::output`: a Windows spawn carries
-every inheritable handle, so the broker holds those pipes and blocks the read
-until it exits. Redirect to a file and wait on `status`.
-
-## Inspect bridge
-
-DESIGN.md states the wire format. A target declares `inspect = {}` and carries no
-address; sidecar derives the seat under `<data_home>/projects/<namespace>/` and
-announces it as the `inspect` grant. `runtime/bridge.rs` holds the seat and one
-facet per platform, `inspect.rs` holds the envelope, `commands::inspect`
-orchestrates. Do not reintroduce a transport URL: the capability is public, the
-mechanism is not.
-
-## Release
-
-- Canonical-authority stable owns the root managers, the moving pointer, and the
-  default install and bin paths. Every non-stable channel needs an exact version
-  and paths disjoint from stable.
-- `plumb.toml` is the product-owned declaration: the `sidecar` binary, its
-  targets and the `@perishlab/sidecar` npm attachment. Wharf reads it and
-  publishes nothing it does not list.
-- Exact seals are create-only, so re-dispatching a marker that published but
-  never pointed advances the pointer and publishes nothing again.
-- A stable promotes one release candidate stamped on the same commit.
-- A stable owes its changelog, `{en,zh}/{INDEX.md,MIGRATION.md}`, consigned to
-  the Depot before the next marker is stamped. `plumb doctor` does not check it:
-  a changelog is owed by a release, not by a working tree. A release requiring
-  nothing of anyone still writes MIGRATION.md saying so.
+- **Split**：当某单端绑定（如 `@perishlab/sidecar` 之外的独立语言 SDK）或通用跨进程 IPC 传输层演进出独立发布周期与多仓库复用需求时，将其拆出本仓并仅通过协议契约对齐。
+- **Fuse**：若未来 PerishLab 的本机控制面能力完全收拢至单一宿主运行时或 Plumb 原生原语，且不再需要独立的 `sidecar.toml` 与 `sidecar runtime host` 形态隔离进程，则将核心原语并入该宿主并归档本仓。
+- **Handoff**：每次稳定版发布以向 Depot 交付 `{en,zh}/{INDEX.md,MIGRATION.md}`、由 wharf 完成二进制绑定与 `@perishlab/sidecar` 发布为交接点；各消费方通过 `manage.{sh,ps1}` 安装已发布资产接入，不耦合源码构建。
+- **Retire**：当所有消费方均已迁移至替代控制面且不再依赖 `sidecar.toml` 与 `--sidecar-stamp` 协议时，交付最后一版 Depot 迁移说明后按组织治理流程退役本仓。
